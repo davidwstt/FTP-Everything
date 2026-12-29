@@ -59,8 +59,9 @@ sh('input keyevent 224'); sh('wm dismiss-keyguard', check=False); time.sleep(2)
 tap('Show or hide'); shot('5_escondido')
 txt = ' '.join(a for a, _, _ in nodes()); assert '****' in txt and '2121' not in txt and 'AAA_Teste' not in txt, txt
 print('olhinho: escondeu'); tap('Show or hide')
-for i, (name, on) in enumerate((('Português', 'Servidor ligado'), ('Español', 'Servidor encendido'), ('日本語', 'サーバー稼働中'), ('中文', '服务器已开启'), ('English', 'Server on'))):
-    tap('🌐'); tap(name)
+prev = 'Language'
+for i, (name, on, lang) in enumerate((('Português', 'Servidor ligado', 'Idioma'), ('Español', 'Servidor encendido', 'Idioma'), ('日本語', 'サーバー稼働中', '言語'), ('中文', '服务器已开启', '语言'), ('English', 'Server on', 'Language'))):
+    tap(prev + ': '); tap(name); prev = lang   # o botão se chama "Idioma: nome"
     shot(f'6_{i}'); assert has(on) or has({'Português': 'conectado', 'Español': 'conectado', '日本語': '接続中', '中文': '已连接', 'English': 'connected'}[name]), nodes()
 print('cinco idiomas ok')
 f.close(); tap('STOP'); time.sleep(1); assert has('Server off'), nodes()

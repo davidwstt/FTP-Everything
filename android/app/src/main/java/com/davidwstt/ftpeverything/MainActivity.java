@@ -131,19 +131,23 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** Só mexe no texto quando ele muda: a tela fica quieta e gasta menos bateria. */
+    private static void set(TextView v, String t) { if (!t.contentEquals(v.getText())) v.setText(t); }
+
     private void refresh() {
         FtpServer s = FtpService.server;
         boolean on = s != null;
         String addr = on ? address() : null;
-        ip.setText(!on || addr == null ? "—" : hide ? "***********" : addr);
-        portText.setText(!on ? "—" : hide ? "****" : String.valueOf(s.port));
+        set(ip, !on || addr == null ? "—" : hide ? "***********" : addr);
+        set(portText, !on ? "—" : hide ? "****" : String.valueOf(s.port));
         String h = FtpService.error != null && !on ? L.f("Não consegui ligar: %s", FtpService.error)
                 : !on ? L.t("Ligue o servidor para ver o endereço.") : addr == null ? L.t("Sem Wi-Fi. Conecte na mesma rede do aparelho.") : "";
-        hint.setText(h); hint.setVisibility(h.isEmpty() ? View.GONE : View.VISIBLE);
-        power.setText(on ? L.t("DESLIGAR") : L.t("LIGAR"));
-        power.setBackgroundTintList(android.content.res.ColorStateList.valueOf(on ? 0xFFB3261E : GREEN));
+        set(hint, h); if ((hint.getVisibility() == View.GONE) != h.isEmpty()) hint.setVisibility(h.isEmpty() ? View.GONE : View.VISIBLE);
+        set(power, on ? L.t("DESLIGAR") : L.t("LIGAR"));
+        if (power.getTag() == null || (boolean) power.getTag() != on) power.setBackgroundTintList(android.content.res.ColorStateList.valueOf(on ? 0xFFB3261E : GREEN));
+        power.setTag(on);
         String f = prefs.getString("folder", "");
-        folder.setText(L.f("Pasta: %s", f.isEmpty() ? L.t("nenhuma") : hide ? "********" : f));
+        set(folder, L.f("Pasta: %s", f.isEmpty() ? L.t("nenhuma") : hide ? "********" : f));
 
         List<FtpServer.Progress> l = on ? s.progress() : new ArrayList<>();
         double speed = 0; StringBuilder key = new StringBuilder().append(on);
@@ -151,7 +155,7 @@ public class MainActivity extends Activity {
             if (p.active > 0 && !p.quiet()) speed += p.speed;
             key.append(p.name).append(p.covered()).append(p.quiet());
         }
-        status.setText(!on ? L.t("Servidor desligado") : speed > 0 ? L.f("Enviando: %s/s", bytes(speed)) : L.t(s.sessions.get() > 0 ? "Aparelho conectado" : "Servidor ligado"));
+        set(status, !on ? L.t("Servidor desligado") : speed > 0 ? L.f("Enviando: %s/s", bytes(speed)) : L.t(s.sessions.get() > 0 ? "Aparelho conectado" : "Servidor ligado"));
         status.setBackgroundColor(!on ? GRAY : speed > 0 ? BLUE : GREEN);
         if (key.toString().equals(shown)) return;
         shown = key.toString(); files.removeAllViews();
