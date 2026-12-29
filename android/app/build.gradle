@@ -1,0 +1,19 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'com.davidwstt.ftpeverything'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.davidwstt.ftpeverything'
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
+    // a chave fica só nos segredos do GitHub; sem ela, o APK sai com a chave de teste
+    def ks = System.getenv('KEYSTORE_FILE')
+    signingConfigs { if (ks) site { storeFile file(ks); storePassword System.getenv('KEYSTORE_PASS'); keyAlias 'ftp'; keyPassword System.getenv('KEYSTORE_PASS') } }
+    buildTypes { release { minifyEnabled false; signingConfig ks ? signingConfigs.site : signingConfigs.debug } }
+    dependenciesInfo { includeInApk false }
+    lint { abortOnError true; checkReleaseBuilds false; disable 'ScopedStorage', 'OldTargetApi', 'SetTextI18n', 'GradleDependency' }
+}

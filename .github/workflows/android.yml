@@ -1,0 +1,88 @@
+name: Android
+on:
+  push:
+    branches: [main]
+    paths: ['android/**', '.github/workflows/android.yml']
+    tags: ['android-v*']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  servidor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - run: python3 android/test/idiomas.py
+      - name: Testa o servidor
+        run: |
+          mkdir -p /tmp/c /tmp/pasta /tmp/t
+          javac -d /tmp/c android/app/src/main/java/com/davidwstt/ftpeverything/FtpServer.java android/test/ServerMain.java
+          head -c 62914560 /dev/urandom > '/tmp/pasta/jogo ação.bin'
+          java -cp /tmp/c ServerMain /tmp/pasta 2121 & sleep 2
+          python3 test/client_tests.py 2121 'jogo ação.bin' $(sha256sum '/tmp/pasta/jogo ação.bin' | cut -c1-64) /tmp/t /tmp/pasta
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.10.2' }
+      - name: Monta o APK
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/chave.p12"; export KEYSTORE_FILE="$RUNNER_TEMP/chave.p12"
+          fi
+          cd android && gradle --no-daemon assembleRelease lintRelease
+          cp app/build/outputs/apk/release/app-release.apk ../FTPEverything.apk
+          rm -f "$RUNNER_TEMP/chave.p12"
+          $ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools | sort -V | tail -1)/apksigner verify --print-certs ../FTPEverything.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: apk, path: FTPEverything.apk, if-no-files-found: error }
+  celular:
+    needs: apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix: { api: [26, 34] }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: apk }
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: ${{ matrix.api == 26 && 'default' || 'google_apis' }}
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          script: python3 -u android/test/celular.py FTPEverything.apk
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: 'telas-${{ matrix.api }}', path: telas/ }
+  publicar:
+    if: startsWith(github.ref, 'refs/tags/android-v')
+    needs: [servidor, apk, celular]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: apk }
+      - name: Junta o APK na versão mais nova
+        env: { GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}' }
+        run: gh release upload "$(gh release view --json tagName -q .tagName)" FTPEverything.apk --clobber
