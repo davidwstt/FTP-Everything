@@ -282,6 +282,7 @@ namespace FtpEverything
         readonly string client;
         string cwd = "/";
         long rest;
+        long until = -1;         // RANG: fim do pedaço pedido (não incluído); -1 = até o fim do arquivo
         Socket pasv;
         IPEndPoint active;
         string renameFrom;
@@ -381,7 +382,7 @@ namespace FtpEverything
                 case "ACCT": Reply("230 Ok"); return true;
                 case "SYST": Reply("215 UNIX Type: L8"); return true;
                 case "FEAT":
-                    Reply("211-Recursos:"); Reply(" UTF8"); Reply(" SIZE"); Reply(" MDTM"); Reply(" REST STREAM");
+                    Reply("211-Recursos:"); Reply(" UTF8"); Reply(" SIZE"); Reply(" MDTM"); Reply(" REST STREAM"); Reply(" RANG STREAM");
                     Reply(" MLST type*;size*;modify*;"); Reply(" EPSV"); Reply(" PASV"); Reply(" TVFS"); Reply("211 Fim");
                     return true;
                 case "OPTS": Reply("200 Ok"); return true;
@@ -400,9 +401,17 @@ namespace FtpEverything
                     local = srv.ToLocal(cwd, "..", out vp); cwd = vp ?? "/"; Reply("250 Ok"); return true;
                 case "REST":
                     long r;
-                    if (long.TryParse(arg.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out r)) { rest = r; Reply("350 Continua de " + r); }
+                    if (long.TryParse(arg.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out r)) { rest = r; until = -1; Reply("350 Continua de " + r); }
                     else Reply("501 Número inválido");
                     return true;
+                case "RANG":                             // só um pedaço: RANG primeiro-byte último-byte
+                {
+                    var g = arg.Trim().Split(' '); long r1, r2;
+                    if (g.Length == 2 && long.TryParse(g[0], NumberStyles.None, CultureInfo.InvariantCulture, out r1) && long.TryParse(g[1], NumberStyles.None, CultureInfo.InvariantCulture, out r2) && r2 >= r1 && r2 < long.MaxValue)
+                    { rest = r1; until = r2 + 1; Reply("350 Pedaço de " + r1 + " a " + r2); }
+                    else { rest = 0; until = -1; Reply("501 Pedaço inválido"); }
+                    return true;
+                }
                 case "PASV": return Pasv(false);
                 case "EPSV": return Pasv(true);
                 case "PORT": return Port(arg);
@@ -623,7 +632,7 @@ namespace FtpEverything
         // ---------------------------------------------------- envio (o aparelho puxa)
         void StartRetr(string arg)
         {
-            long off = rest; rest = 0;
+            long off = rest, stop = until; rest = 0; until = -1;
             string vp, local = srv.ToLocal(cwd, arg, out vp);
             if (local == null || !File.Exists(local)) { Reply("550 Arquivo não existe"); return; }
             FileStream fs;
@@ -631,8 +640,9 @@ namespace FtpEverything
             catch (Exception ex) { Reply("550 Não consegui abrir: " + Clean(ex.Message)); return; }
             long size = fs.Length;
             if (off > size) { fs.Close(); Reply("554 REST depois do fim do arquivo"); return; }
+            if (stop < 0 || stop > size) stop = size;
             var t = new Transfer { Client = client, Name = Path.GetFileName(local), VPath = vp, Size = size, Start = off };
-            Reply("150 Abrindo conexão de dados para " + t.Name + " (" + (size - off) + " bytes)");
+            Reply("150 Abrindo conexão de dados para " + t.Name + " (" + (stop - off) + " bytes)");
             Run(() =>
             {
                 string why = null;
@@ -643,7 +653,7 @@ namespace FtpEverything
                     srv.Began(t);
                     fs.Seek(off, SeekOrigin.Begin);
                     byte[] a = new byte[Block], b = new byte[Block];
-                    long left = size - off;
+                    long left = stop - off;
                     int n = left > 0 ? fs.Read(a, 0, (int)Math.Min(Block, left)) : 0;
                     var sw = System.Diagnostics.Stopwatch.StartNew();
                     double lastT = 0; long lastB = 0;

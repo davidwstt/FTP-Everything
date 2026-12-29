@@ -21,7 +21,7 @@ using System.Windows.Forms;
 [assembly: AssemblyProduct("FTP Everything")]
 [assembly: AssemblyCompany("Davidwstt")]
 [assembly: AssemblyCopyright("Davidwstt - youtube.com/@Davidwstt - GPL-3.0")]
-[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
 
 namespace FtpEverything
 {

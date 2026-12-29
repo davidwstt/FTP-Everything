@@ -23,6 +23,19 @@ def conn():
 
 f = conn()
 feat = f.sendcmd('FEAT')
+# RANG: só um pedaço do arquivo (é o que deixa o Ponte baixar por várias conexões)
+def piece(a, b):
+    c = conn(); c.voidcmd('TYPE I'); c.sendcmd('RANG %d %d' % (a, b)); d = []; c.retrbinary('RETR ' + name, d.append); c.quit(); return b''.join(d)
+f.voidcmd('TYPE I'); total = f.size(name)
+whole = []; f.sendcmd('REST %d' % (total - 5000)); f.retrbinary('RETR ' + name, whole.append); tail = b''.join(whole)
+check('RANG STREAM' in feat, 'FEAT mostra RANG')
+check(piece(total - 5000, total - 4001) == tail[:1000] and piece(total - 1, total - 1) == tail[-1:], 'RANG manda só o pedaço')
+check(piece(total - 100, total + 999) == tail[-100:], 'RANG que passa do fim para no fim')
+for bad in ('5 2', 'a b', '7', '-1 5'):
+    try: f.sendcmd('RANG ' + bad); check(False, 'RANG ruim recusado: ' + bad)
+    except ftplib.error_perm: pass
+got = []; f.sendcmd('RANG 0 9'); f.sendcmd('REST %d' % (total - 10)); f.retrbinary('RETR ' + name, got.append)
+check(b''.join(got) == tail[-10:], 'REST depois de RANG cancela o pedaço')
 check('REST STREAM' in feat and 'UTF8' in feat and 'MLST' in feat, 'FEAT anuncia REST, UTF8, MLST')
 names = f.nlst()
 check(name in names, 'NLST mostra o arquivo com acento: %r' % names)

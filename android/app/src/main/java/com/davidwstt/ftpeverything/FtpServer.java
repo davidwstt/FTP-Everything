@@ -146,6 +146,7 @@ public class FtpServer {
         final InputStream in;
         String cwd = "/";
         long rest;
+        private long until = -1;   // RANG: end of the requested piece (exclusive); -1 = to the end of the file
         ServerSocket pasv;
         InetSocketAddress active;
         File renameFrom;
@@ -204,7 +205,7 @@ public class FtpServer {
                 case "PASS": case "ACCT": reply("230 Ok"); return true;
                 case "SYST": reply("215 UNIX Type: L8"); return true;
                 case "FEAT":
-                    reply("211-Features:\r\n UTF8\r\n SIZE\r\n MDTM\r\n REST STREAM\r\n MLST type*;size*;modify*;\r\n EPSV\r\n PASV\r\n TVFS\r\n211 End");
+                    reply("211-Features:\r\n UTF8\r\n SIZE\r\n MDTM\r\n REST STREAM\r\n RANG STREAM\r\n MLST type*;size*;modify*;\r\n EPSV\r\n PASV\r\n TVFS\r\n211 End");
                     return true;
                 case "OPTS": case "NOOP": case "TYPE": reply("200 Ok"); return true;
                 case "HELP": reply("214 Ok"); return true;
@@ -218,8 +219,15 @@ public class FtpServer {
                     return true;
                 }
                 case "REST":
-                    try { rest = Long.parseLong(arg.trim()); if (rest < 0) throw new NumberFormatException(); reply("350 Restart at " + rest); }
+                    try { rest = Long.parseLong(arg.trim()); if (rest < 0) throw new NumberFormatException(); until = -1; reply("350 Restart at " + rest); }
                     catch (NumberFormatException e) { rest = 0; reply("501 Bad number"); }
+                    return true;
+                case "RANG":
+                    try {
+                        String[] g = arg.trim().split(" "); long a = Long.parseLong(g[0]), b = Long.parseLong(g[1]);
+                        if (g.length != 2 || a < 0 || b < a || b == Long.MAX_VALUE) throw new NumberFormatException();
+                        rest = a; until = b + 1; reply("350 Range " + a + "-" + b);
+                    } catch (RuntimeException e) { rest = 0; until = -1; reply("501 Bad range"); }
                     return true;
                 case "PASV": case "EPSV": passive(cmd.equals("EPSV")); return true;
                 case "PORT": case "EPRT": activeMode(cmd.equals("EPRT"), arg); return true;
@@ -343,7 +351,7 @@ public class FtpServer {
         }
 
         void retr(String arg) throws IOException {
-            long off = rest; rest = 0;
+            long off = rest, want = until; rest = 0; until = -1;
             Object[] r = resolve(cwd, arg);
             File f = r == null ? null : (File) r[1];
             if (f == null || !f.isFile()) { reply("550 No such file"); return; }
@@ -351,7 +359,8 @@ public class FtpServer {
             try { in = new RandomAccessFile(f, "r"); } catch (IOException e) { reply("550 Cannot open"); return; }
             long size = in.length();
             if (off > size) { close(in); reply("554 REST past the end"); return; }
-            reply("150 Sending (" + (size - off) + " bytes)");
+            long stop = want < 0 || want > size ? size : want;
+            reply("150 Sending (" + (stop - off) + " bytes)");
             run(() -> {
                 Progress p = null;
                 try {
@@ -360,9 +369,9 @@ public class FtpServer {
                     p = begin((String) r[0], f.getName(), size, off);
                     in.seek(off);
                     byte[] buf = new byte[BLOCK];
-                    for (long pos = off; pos < size; ) {
+                    for (long pos = off; pos < stop; ) {
                         if (abort) throw new IOException("cancelled");
-                        int n = in.read(buf, 0, (int) Math.min(buf.length, size - pos));
+                        int n = in.read(buf, 0, (int) Math.min(buf.length, stop - pos));
                         if (n <= 0) throw new IOException("file ended early");
                         o.write(buf, 0, n);
                         sent(p, pos, pos + n); pos += n;
